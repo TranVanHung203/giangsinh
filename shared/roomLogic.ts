@@ -2,6 +2,9 @@ import type {
   CharacterRole,
   CharacterState,
   ChatMessage,
+  CoupleAction,
+  CoupleActionType,
+  OutfitId,
   Role,
   RoomState,
   RoomStatusSummary,
@@ -32,11 +35,64 @@ export const SNOW_MODES: readonly SnowMode[] = [
   'crystal',
 ] as const;
 
+export const OUTFIT_IDS: readonly OutfitId[] = [
+  'classic',
+  'santa',
+  'reindeer',
+  'royal',
+] as const;
+
+export const COUPLE_ACTION_DURATION_MS: Record<CoupleActionType, number> = {
+  hug: 5200,
+  kiss: 4600,
+};
+
+export interface OutfitOptionMeta {
+  id: OutfitId;
+  label: Record<CharacterRole, string>;
+  swatch: Record<CharacterRole, string>;
+  accent: Record<CharacterRole, string>;
+}
+
+export const OUTFIT_OPTIONS: readonly OutfitOptionMeta[] = [
+  {
+    id: 'classic',
+    label: { boy: 'Áo dạ xanh', girl: 'Áo kem ấm' },
+    swatch: { boy: '#203b66', girl: '#f4e6d8' },
+    accent: { boy: '#c92a2a', girl: '#c2255c' },
+  },
+  {
+    id: 'santa',
+    label: { boy: 'Ông già Noel', girl: 'Bà già Noel' },
+    swatch: { boy: '#c92a2a', girl: '#d62828' },
+    accent: { boy: '#fff8ec', girl: '#fff8ec' },
+  },
+  {
+    id: 'reindeer',
+    label: { boy: 'Tuần lộc nâu', girl: 'Tuần lộc kem' },
+    swatch: { boy: '#8c5332', girl: '#9c6240' },
+    accent: { boy: '#f4d3a1', girl: '#e03131' },
+  },
+  {
+    id: 'royal',
+    label: { boy: 'Hoàng tử tuyết', girl: 'Công chúa tuyết' },
+    swatch: { boy: '#195c54', girl: '#6ec1e4' },
+    accent: { boy: '#e9c46a', girl: '#e7f5ff' },
+  },
+] as const;
+
 export const DEFAULT_NAMES: Record<Role, string> = {
   boy: 'Chàng trai',
   girl: 'Cô gái',
   viewer: 'Khách xem',
 };
+
+export function sanitizeOutfitId(raw: string | null | undefined): OutfitId {
+  if (raw && OUTFIT_IDS.includes(raw as OutfitId)) {
+    return raw as OutfitId;
+  }
+  return 'classic';
+}
 
 export function sanitizeRoomId(raw: string | null | undefined): string {
   const cleaned = (raw ?? '')
@@ -68,6 +124,7 @@ export function createCharacter(role: CharacterRole): CharacterState {
     role,
     sessionId: null,
     name: DEFAULT_NAMES[role],
+    outfit: 'classic',
     connected: false,
     x: role === 'boy' ? DEFAULT_BOY_X : DEFAULT_GIRL_X,
     facing: role === 'boy' ? 'right' : 'left',
@@ -88,6 +145,7 @@ export function createRoomState(roomId: string): RoomState {
     messages: [],
     treeLightMode: 'warm_gold',
     snowMode: 'gentle',
+    activeCoupleAction: null,
   };
 }
 
@@ -240,4 +298,43 @@ export function getSnowModeLabel(mode: SnowMode): string {
     case 'crystal':
       return 'Pha lê';
   }
+}
+
+export function createCoupleAction(
+  room: RoomState,
+  type: CoupleActionType,
+  byRole: Role,
+  id: string,
+  now: number
+): CoupleAction {
+  const avg = (room.characters.boy.x + room.characters.girl.x) / 2;
+  // Meet gracefully near center under the glowing tree if near default, otherwise clamp midpoint
+  const rawMeet = Math.abs(avg - 0.5) < 0.08 ? 0.5 : avg;
+  const meetX = Math.max(0.24, Math.min(0.76, Number(rawMeet.toFixed(4))));
+  return {
+    id,
+    type,
+    byRole,
+    meetX,
+    startedAt: now,
+    endsAt: now + COUPLE_ACTION_DURATION_MS[type],
+  };
+}
+
+export function isCoupleActionActive(
+  action: CoupleAction | null,
+  now: number
+): action is CoupleAction {
+  return Boolean(action && now < action.endsAt);
+}
+
+export function getCoupleCharacterPosition(
+  action: CoupleAction,
+  role: CharacterRole
+): { x: number; facing: 'left' | 'right' } {
+  const halfGap = action.type === 'kiss' ? 0.02 : 0.017;
+  if (role === 'boy') {
+    return { x: action.meetX - halfGap, facing: 'right' };
+  }
+  return { x: action.meetX + halfGap, facing: 'left' };
 }

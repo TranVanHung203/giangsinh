@@ -22,15 +22,15 @@
 @keyframes bubble-pop {
   0% {
     opacity: 0;
-    transform: translate(-50%, 10px) scale(0.86);
+    transform: translateY(10px) scale(0.86);
   }
   65% {
     opacity: 1;
-    transform: translate(-50%, -3px) scale(1.03);
+    transform: translateY(-3px) scale(1.03);
   }
   100% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -60,11 +60,11 @@
 @keyframes toast-in {
   0% {
     opacity: 0;
-    transform: translate(-50%, -10px);
+    transform: translateY(-10px);
   }
   100% {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateY(0);
   }
 }
 
@@ -84,6 +84,100 @@
 
 .toast-enter {
   animation: toast-in 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes hug-sway-boy {
+  0%, 100% {
+    transform: rotate(2deg) translateX(2px);
+  }
+  50% {
+    transform: rotate(5deg) translateX(5px);
+  }
+}
+
+@keyframes hug-sway-girl {
+  0%, 100% {
+    transform: rotate(-2deg) translateX(-2px);
+  }
+  50% {
+    transform: rotate(-5deg) translateX(-5px);
+  }
+}
+
+@keyframes kiss-lean-boy {
+  0%, 100% {
+    transform: rotate(5deg) translateX(4px);
+  }
+  45%, 65% {
+    transform: rotate(9deg) translateX(8px);
+  }
+}
+
+@keyframes kiss-lean-girl {
+  0%, 100% {
+    transform: rotate(-5deg) translateX(-4px);
+  }
+  45%, 65% {
+    transform: rotate(-9deg) translateX(-8px);
+  }
+}
+
+@keyframes kiss-heart-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.4);
+  }
+  28% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1.18);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-32px) scale(1.0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-52px) scale(0.8);
+  }
+}
+
+@keyframes couple-glow-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.1);
+  }
+}
+
+.anim-hug-boy {
+  transform-origin: bottom center;
+  animation: hug-sway-boy 1.6s ease-in-out infinite;
+}
+
+.anim-hug-girl {
+  transform-origin: bottom center;
+  animation: hug-sway-girl 1.6s ease-in-out infinite;
+}
+
+.anim-kiss-boy {
+  transform-origin: bottom center;
+  animation: kiss-lean-boy 2.2s ease-in-out infinite;
+}
+
+.anim-kiss-girl {
+  transform-origin: bottom center;
+  animation: kiss-lean-girl 2.2s ease-in-out infinite;
+}
+
+.anim-kiss-heart {
+  animation: kiss-heart-pop 1.65s ease-out infinite;
+}
+
+.anim-couple-glow {
+  animation: couple-glow-pulse 1.8s ease-in-out infinite;
 }
 
 .glass-panel {
@@ -108,7 +202,13 @@
   .toast-enter,
   .typing-dot-1,
   .typing-dot-2,
-  .typing-dot-3 {
+  .typing-dot-3,
+  .anim-hug-boy,
+  .anim-hug-girl,
+  .anim-kiss-boy,
+  .anim-kiss-girl,
+  .anim-kiss-heart,
+  .anim-couple-glow {
     animation: none;
   }
 }

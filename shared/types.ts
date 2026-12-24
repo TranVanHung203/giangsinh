@@ -1,9 +1,21 @@
 export type CharacterRole = 'boy' | 'girl';
 export type Role = CharacterRole | 'viewer';
 
+export type OutfitId = 'classic' | 'santa' | 'reindeer' | 'royal';
+export type CoupleActionType = 'hug' | 'kiss';
+
 export type TreeLightMode = 'warm_gold' | 'rainbow' | 'aurora' | 'rose_gold';
 export type SnowMode = 'gentle' | 'blizzard' | 'crystal';
 export type SceneEffect = 'fireworks' | 'hearts' | 'tree_sparkle' | 'star_wish';
+
+export interface CoupleAction {
+  id: string;
+  type: CoupleActionType;
+  byRole: Role;
+  meetX: number;
+  startedAt: number;
+  endsAt: number;
+}
 
 export interface ChatMessage {
   id: string;
@@ -17,6 +29,7 @@ export interface CharacterState {
   role: CharacterRole;
   sessionId: string | null;
   name: string;
+  outfit: OutfitId;
   connected: boolean;
   x: number;
   facing: 'left' | 'right';
@@ -35,6 +48,7 @@ export interface RoomState {
   messages: ChatMessage[];
   treeLightMode: TreeLightMode;
   snowMode: SnowMode;
+  activeCoupleAction: CoupleAction | null;
 }
 
 export interface RoomStatusSummary {
@@ -69,6 +83,14 @@ export type ClientEvent =
   | {
       type: 'name:update';
       name: string;
+    }
+  | {
+      type: 'outfit:change';
+      outfit: OutfitId;
+    }
+  | {
+      type: 'couple:trigger';
+      action: CoupleActionType;
     }
   | {
       type: 'chat:send';
@@ -109,6 +131,10 @@ export type ServerEvent =
   | {
       type: 'character:updated';
       character: CharacterState;
+    }
+  | {
+      type: 'couple:action';
+      action: CoupleAction | null;
     }
   | {
       type: 'viewer:count';

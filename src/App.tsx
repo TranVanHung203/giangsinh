@@ -4,9 +4,12 @@ import {
   Check,
   CloudSnow,
   Heart,
+  HeartHandshake,
   Link2,
   MessageSquare,
+  Pencil,
   Send,
+  Shirt,
   Sparkles,
   Star,
   Volume2,
@@ -18,14 +21,18 @@ import {
   cycleSnowMode,
   cycleTreeLightMode,
   DEFAULT_ROOM_ID,
+  getCoupleCharacterPosition,
   getSnowModeLabel,
   getTreeLightLabel,
+  isCoupleActionActive,
   MAX_CHAT_LENGTH,
   sanitizeRoomId,
 } from '../shared/roomLogic';
 import type {
   CharacterRole,
   ClientEvent,
+  CoupleActionType,
+  OutfitId,
   Role,
   RoomState,
   RoomStatusSummary,
@@ -36,6 +43,8 @@ import { ChristmasCanvas, type SceneEffectRequest } from './components/Christmas
 import { CharacterAvatar } from './components/CharacterAvatar';
 import { RoleSelectOverlay } from './components/RoleSelectOverlay';
 import { ChatHistoryDrawer } from './components/ChatHistoryDrawer';
+import { OutfitPickerPopover } from './components/OutfitPickerPopover';
+import { RenamePopover } from './components/RenamePopover';
 import { christmasAudio } from './utils/musicBox';
 
 const BACKDROP_URL =
@@ -76,6 +85,8 @@ export default function App() {
 
   const [chatInput, setChatInput] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [outfitOpen, setOutfitOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [backdropFailed, setBackdropFailed] = useState(false);
@@ -86,6 +97,7 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const effectSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+  const coupleTimerRef = useRef<number | null>(null);
   const typingTimerRef = useRef<number | null>(null);
   const lastMoveEmitRef = useRef(0);
   const joinedPrefsRef = useRef<{ preferredRole?: CharacterRole; name?: string }>({});
@@ -126,7 +138,22 @@ export default function App() {
 
   const connectAndJoin = useCallback(
     (preferredRole?: CharacterRole, name?: string) => {
-      joinedPrefsRef.current = { preferredRole, name };
+      let savedName = name;
+      if (!savedName) {
+        try {
+          const stored = window.sessionStorage.getItem('noel_rt_display_name');
+          if (stored && stored.trim()) savedName = stored.trim();
+        } catch {
+          // ignore storage errors
+        }
+      } else {
+        try {
+          window.sessionStorage.setItem('noel_rt_display_name', savedName);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      joinedPrefsRef.current = { preferredRole, name: savedName };
       hasJoinedRef.current = true;
       setHasJoined(true);
 
@@ -183,6 +210,41 @@ export default function App() {
                   [incoming.role]: incoming,
                 },
               }));
+              break;
+            }
+            case 'couple:action': {
+              const action = parsed.action;
+              if (coupleTimerRef.current !== null) {
+                window.clearTimeout(coupleTimerRef.current);
+                coupleTimerRef.current = null;
+              }
+              setRoomState((prev) => ({ ...prev, activeCoupleAction: action }));
+              if (action && isCoupleActionActive(action, Date.now())) {
+                effectSeqRef.current += 1;
+                setEffectRequest({
+                  seq: effectSeqRef.current,
+                  payload: {
+                    id: `couple-${action.id}`,
+                    effect: 'hearts',
+                    byRole: action.byRole,
+                    createdAt: Date.now(),
+                  },
+                });
+                christmasAudio.playSparkle();
+                showToast(
+                  action.type === 'hug'
+                    ? 'Hai bạn đang ôm nhau thật ấm áp!'
+                    : 'Một nụ hôn ngọt ngào dưới cây thông Noel!'
+                );
+                const remaining = Math.max(400, action.endsAt - Date.now());
+                coupleTimerRef.current = window.setTimeout(() => {
+                  setRoomState((prev) =>
+                    prev.activeCoupleAction?.id === action.id
+                      ? { ...prev, activeCoupleAction: null }
+                      : prev
+                  );
+                }, remaining);
+              }
               break;
             }
             case 'viewer:count': {
@@ -319,6 +381,7 @@ export default function App() {
       christmasAudio.stopMusic();
       if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (coupleTimerRef.current !== null) window.clearTimeout(coupleTimerRef.current);
       if (typingTimerRef.current !== null) window.clearTimeout(typingTimerRef.current);
       wsRef.current?.close();
     };
@@ -508,6 +571,51 @@ export default function App() {
     }
   };
 
+  const handleCoupleTrigger = (action: CoupleActionType) => {
+    if (!hasJoined) return;
+    setOutfitOpen(false);
+    sendWs({ type: 'couple:trigger', action });
+  };
+
+  const handleSelectOutfit = (outfit: OutfitId) => {
+    if (myRole !== 'boy' && myRole !== 'girl') return;
+    setRoomState((prev) => ({
+      ...prev,
+      characters: {
+        ...prev.characters,
+        [myRole]: {
+          ...prev.characters[myRole],
+          outfit,
+        },
+      },
+    }));
+    sendWs({ type: 'outfit:change', outfit });
+  };
+
+  const handleSaveName = (nextName: string) => {
+    if (myRole !== 'boy' && myRole !== 'girl') return;
+    const cleaned = nextName.trim();
+    if (!cleaned) return;
+    try {
+      window.sessionStorage.setItem('noel_rt_display_name', cleaned);
+    } catch {
+      // ignore storage errors
+    }
+    joinedPrefsRef.current.name = cleaned;
+    setRoomState((prev) => ({
+      ...prev,
+      characters: {
+        ...prev.characters,
+        [myRole]: {
+          ...prev.characters[myRole],
+          name: cleaned,
+        },
+      },
+    }));
+    sendWs({ type: 'name:update', name: cleaned });
+    showToast(`Đã đổi tên thành ${cleaned}!`);
+  };
+
   const otherRoleFree =
     hasJoined &&
     ((myRole === 'boy' && !roomState.characters.girl.connected) ||
@@ -519,6 +627,10 @@ export default function App() {
     (roomState.characters.boy.connected ? 1 : 0) +
     (roomState.characters.girl.connected ? 1 : 0);
 
+  const activeCouple = roomState.activeCoupleAction;
+  const boyPosePos = activeCouple ? getCoupleCharacterPosition(activeCouple, 'boy') : null;
+  const girlPosePos = activeCouple ? getCoupleCharacterPosition(activeCouple, 'girl') : null;
+
   return (
     <main
       data-testid="christmas-app"
@@ -526,6 +638,9 @@ export default function App() {
       data-connected={wsConnected ? 'true' : 'false'}
       data-boy-online={roomState.characters.boy.connected ? 'true' : 'false'}
       data-girl-online={roomState.characters.girl.connected ? 'true' : 'false'}
+      data-boy-outfit={roomState.characters.boy.outfit}
+      data-girl-outfit={roomState.characters.girl.outfit}
+      data-couple-action={activeCouple?.type || 'none'}
       data-tree-mode={roomState.treeLightMode}
       data-snow-mode={roomState.snowMode}
       className="relative h-screen w-screen overflow-hidden bg-[#091124]"
@@ -553,18 +668,53 @@ export default function App() {
         treeLightMode={roomState.treeLightMode}
         snowMode={roomState.snowMode}
         effectRequest={effectRequest}
-        boyX={roomState.characters.boy.x}
-        girlX={roomState.characters.girl.x}
+        boyX={boyPosePos ? boyPosePos.x : roomState.characters.boy.x}
+        girlX={girlPosePos ? girlPosePos.x : roomState.characters.girl.x}
         boyConnected={roomState.characters.boy.connected}
         girlConnected={roomState.characters.girl.connected}
         onTreeClick={() => emitEffect('tree_sparkle')}
         onSnowWalkClick={handleSnowWalkClick}
       />
 
+      {/* Romantic warm aura & floating heart above the couple when hugging or kissing */}
+      {activeCouple && (
+        <div
+          aria-hidden="true"
+          data-testid={`couple-overlay-${activeCouple.type}`}
+          style={{
+            left: `${(activeCouple.meetX * 100).toFixed(2)}%`,
+            top: '68%',
+          }}
+          className="pointer-events-none absolute z-28 -translate-x-1/2 -translate-y-1/2"
+        >
+          <div
+            className="anim-couple-glow absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-44 w-44 rounded-full blur-2xl"
+            style={{
+              background:
+                activeCouple.type === 'kiss'
+                  ? 'radial-gradient(circle, rgba(255,117,151,0.65) 0%, rgba(255,214,102,0.22) 55%, rgba(255,117,151,0) 75%)'
+                  : 'radial-gradient(circle, rgba(255,214,102,0.58) 0%, rgba(255,143,171,0.22) 55%, rgba(255,214,102,0) 75%)',
+            }}
+          />
+          <div className="anim-kiss-heart absolute left-1/2 -top-14 -translate-x-1/2">
+            <Heart
+              className={`drop-shadow-[0_0_16px_rgba(255,107,139,0.9)] ${
+                activeCouple.type === 'kiss'
+                  ? 'h-9 w-9 fill-rose-500 text-rose-200'
+                  : 'h-8 w-8 fill-amber-300 text-amber-100'
+              }`}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Two live real-time characters standing beside the Christmas tree */}
       <CharacterAvatar
         character={roomState.characters.boy}
         isMe={hasJoined && myRole === 'boy'}
+        overrideX={boyPosePos?.x}
+        overrideFacing={boyPosePos?.facing}
+        couplePose={activeCouple?.type ?? null}
         onSelectIfEmpty={
           hasJoined && !roomState.characters.boy.connected
             ? () => sendWs({ type: 'role:switch', targetRole: 'boy' })
@@ -574,6 +724,9 @@ export default function App() {
       <CharacterAvatar
         character={roomState.characters.girl}
         isMe={hasJoined && myRole === 'girl'}
+        overrideX={girlPosePos?.x}
+        overrideFacing={girlPosePos?.facing}
+        couplePose={activeCouple?.type ?? null}
         onSelectIfEmpty={
           hasJoined && !roomState.characters.girl.connected
             ? () => sendWs({ type: 'role:switch', targetRole: 'girl' })
@@ -607,6 +760,27 @@ export default function App() {
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          {hasJoined && (myRole === 'boy' || myRole === 'girl') && (
+            <button
+              type="button"
+              onClick={() => {
+                setHistoryOpen(false);
+                setOutfitOpen(false);
+                setRenameOpen((v) => !v);
+              }}
+              aria-label="Đổi tên nhân vật"
+              aria-expanded={renameOpen}
+              className={`glass-control inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                renameOpen
+                  ? 'bg-amber-400/25 border-amber-300/60 text-amber-100'
+                  : 'text-amber-50 hover:bg-white/15'
+              }`}
+            >
+              <Pencil className="h-3.5 w-3.5 text-amber-300" />
+              <span className="hidden sm:inline">Đổi tên</span>
+            </button>
+          )}
+
           {otherRoleFree && myRole !== 'viewer' && (
             <button
               type="button"
@@ -672,6 +846,17 @@ export default function App() {
         </div>
       )}
 
+      {/* Rename character popover */}
+      {hasJoined && (myRole === 'boy' || myRole === 'girl') && (
+        <RenamePopover
+          open={renameOpen}
+          role={myRole}
+          currentName={roomState.characters[myRole].name}
+          onSave={handleSaveName}
+          onClose={() => setRenameOpen(false)}
+        />
+      )}
+
       {/* Slide-over chat history drawer */}
       <ChatHistoryDrawer
         open={historyOpen}
@@ -683,8 +868,50 @@ export default function App() {
       {/* Minimal Bottom Composer & Synced Effect Bar */}
       {hasJoined && (
         <footer className="pointer-events-none absolute bottom-0 left-0 right-0 z-30 flex flex-col items-center gap-2 px-3 sm:px-6 pb-3.5 sm:pb-5">
-          {/* Synced interactive scene effects row */}
+          {/* Outfit picker popover anchored cleanly above effect toolbar */}
+          {(myRole === 'boy' || myRole === 'girl') && (
+            <OutfitPickerPopover
+              open={outfitOpen}
+              role={myRole}
+              currentOutfit={roomState.characters[myRole].outfit}
+              onSelect={handleSelectOutfit}
+              onClose={() => setOutfitOpen(false)}
+            />
+          )}
+
+          {/* Synced interactive couple actions & scene effects row */}
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => handleCoupleTrigger('hug')}
+              className="glass-control inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-amber-50 hover:bg-amber-400/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <HeartHandshake className="h-3.5 w-3.5 text-amber-300" />
+              <span>Ôm nhau</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCoupleTrigger('kiss')}
+              className="glass-control inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-rose-50 hover:bg-rose-400/25 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Heart className="h-3.5 w-3.5 text-rose-300 fill-rose-300/60" />
+              <span>Hôn nhau</span>
+            </button>
+            {(myRole === 'boy' || myRole === 'girl') && (
+              <button
+                type="button"
+                onClick={() => setOutfitOpen((v) => !v)}
+                aria-expanded={outfitOpen}
+                className={`glass-control inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                  outfitOpen
+                    ? 'bg-amber-400/25 border-amber-300/60 text-amber-100'
+                    : 'text-amber-50 hover:bg-white/15'
+                }`}
+              >
+                <Shirt className="h-3.5 w-3.5 text-sky-200" />
+                <span>Trang phục</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => emitEffect('fireworks')}
@@ -692,14 +919,6 @@ export default function App() {
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               <span>Pháo hoa</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => emitEffect('hearts')}
-              className="glass-control inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-amber-50 hover:bg-white/15 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Heart className="h-3.5 w-3.5 text-rose-300" />
-              <span>Thả tim</span>
             </button>
             <button
               type="button"

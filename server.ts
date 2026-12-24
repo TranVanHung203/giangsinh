@@ -9,13 +9,17 @@ import {
   appendChatMessage,
   assignRoleToRoom,
   clampCourtyardX,
+  createCoupleAction,
   createRoomState,
   DEFAULT_NAMES,
   getRoomSummary,
+  isCoupleActionActive,
+  OUTFIT_IDS,
   releaseCharacterBySession,
   resolveJoinRole,
   sanitizeChatText,
   sanitizeName,
+  sanitizeOutfitId,
   sanitizeRoomId,
   SNOW_MODES,
   TREE_LIGHT_MODES,
@@ -23,6 +27,8 @@ import {
 import type {
   CharacterRole,
   ClientEvent,
+  CoupleActionType,
+  OutfitId,
   Role,
   RoomState,
   SceneEffect,
@@ -169,6 +175,19 @@ function parseClientEvent(raw: string): ClientEvent | null {
         if (typeof parsed.name !== 'string') return null;
         return { type: 'name:update', name: parsed.name };
       }
+      case 'outfit:change': {
+        if (
+          typeof parsed.outfit !== 'string' ||
+          !OUTFIT_IDS.includes(parsed.outfit as OutfitId)
+        ) {
+          return null;
+        }
+        return { type: 'outfit:change', outfit: parsed.outfit as OutfitId };
+      }
+      case 'couple:trigger': {
+        if (parsed.action !== 'hug' && parsed.action !== 'kiss') return null;
+        return { type: 'couple:trigger', action: parsed.action as CoupleActionType };
+      }
       case 'chat:send': {
         if (typeof parsed.id !== 'string' || typeof parsed.text !== 'string') return null;
         return {
@@ -312,6 +331,10 @@ async function startServer(): Promise<void> {
           reason = 'Cả hai nhân vật đều đang online, bạn đang xem trực tiếp.';
         }
 
+        if (room.activeCoupleAction && !isCoupleActionActive(room.activeCoupleAction, now)) {
+          room.activeCoupleAction = null;
+        }
+
         sendEvent(ws, {
           type: 'room:state',
           state: {
@@ -408,6 +431,33 @@ async function startServer(): Promise<void> {
               character: { ...char },
             });
           }
+          break;
+        }
+
+        case 'outfit:change': {
+          if (meta.role !== 'boy' && meta.role !== 'girl') return;
+          const char = room.characters[meta.role];
+          char.outfit = sanitizeOutfitId(event.outfit);
+          char.lastActiveAt = now;
+          broadcast(meta.roomId, {
+            type: 'character:updated',
+            character: { ...char },
+          });
+          break;
+        }
+
+        case 'couple:trigger': {
+          if (now - meta.lastEffectAt < 350) return;
+          meta.lastEffectAt = now;
+          const action = createCoupleAction(
+            room,
+            event.action,
+            meta.role,
+            crypto.randomUUID(),
+            now
+          );
+          room.activeCoupleAction = action;
+          broadcast(meta.roomId, { type: 'couple:action', action });
           break;
         }
 

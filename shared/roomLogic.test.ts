@@ -6,13 +6,17 @@ import {
   clampCourtyardX,
   COURTYARD_MAX_X,
   COURTYARD_MIN_X,
+  createCoupleAction,
   createRoomState,
   cycleSnowMode,
   cycleTreeLightMode,
+  getCoupleCharacterPosition,
+  isCoupleActionActive,
   MAX_CHAT_LENGTH,
   releaseCharacterBySession,
   resolveJoinRole,
   sanitizeChatText,
+  sanitizeOutfitId,
   sanitizeRoomId,
 } from './roomLogic';
 
@@ -108,4 +112,31 @@ test('tree light and snow mode cycles wrap around cleanly', () => {
   assert.equal(cycleTreeLightMode('rose_gold'), 'warm_gold');
   assert.equal(cycleSnowMode('gentle'), 'blizzard');
   assert.equal(cycleSnowMode('crystal'), 'gentle');
+});
+
+test('outfit sanitization defaults safely and preserves valid ids', () => {
+  assert.equal(sanitizeOutfitId('santa'), 'santa');
+  assert.equal(sanitizeOutfitId('reindeer'), 'reindeer');
+  assert.equal(sanitizeOutfitId('royal'), 'royal');
+  assert.equal(sanitizeOutfitId('invalid'), 'classic');
+  assert.equal(sanitizeOutfitId(undefined), 'classic');
+});
+
+test('couple hug and kiss actions compute inward facing meeting coordinates and expiry', () => {
+  const room = createRoomState('noel');
+  const hug = createCoupleAction(room, 'hug', 'boy', 'act-1', 10000);
+  assert.equal(hug.meetX, 0.5);
+  assert.equal(isCoupleActionActive(hug, 12000), true);
+  assert.equal(isCoupleActionActive(hug, hug.endsAt + 1), false);
+
+  const boyPos = getCoupleCharacterPosition(hug, 'boy');
+  const girlPos = getCoupleCharacterPosition(hug, 'girl');
+  assert.equal(boyPos.facing, 'right');
+  assert.equal(girlPos.facing, 'left');
+  assert.ok(boyPos.x < girlPos.x);
+
+  room.characters.boy.x = 0.2;
+  room.characters.girl.x = 0.25;
+  const kiss = createCoupleAction(room, 'kiss', 'girl', 'act-2', 20000);
+  assert.ok(kiss.meetX >= 0.24 && kiss.meetX <= 0.76);
 });
