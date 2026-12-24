@@ -1,0 +1,6 @@
+{
+  "name": "Đêm Giáng Sinh Realtime",
+  "description": "Khung cảnh đêm Giáng Sinh tương tác thời gian thực với cây thông lấp lánh, hai nhân vật Nam và Nữ cùng trò chuyện qua bong bóng chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
